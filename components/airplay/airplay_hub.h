@@ -34,6 +34,18 @@ class AirPlayMediaSource;
 #ifdef USE_AIRPLAY_ARTWORK
 class AirPlayImage;
 #endif
+#ifdef USE_AIRPLAY_COVER
+/// Receives the cover art as the sender sent it (JPEG/PNG), e.g. to serve it over HTTP (airplay_cover component)
+class AirPlayCoverSink {
+ public:
+  virtual ~AirPlayCoverSink() = default;
+  // THREAD CONTEXT: AirPlay task
+  virtual bool cover_begin(bool png, size_t size) = 0;
+  virtual void cover_data(const uint8_t *data, size_t length) = 0;
+  virtual void cover_end(bool complete) = 0;
+  virtual void cover_clear() = 0;
+};
+#endif
 
 /// AirPlay 1 (RAOP) and, optionally, AirPlay 2 receiver. The protocol is handled by the airplay-cpp library; the hub
 /// runs it on its own task, announces it through mDNS and controls the sender. The media source, text sensors and cover
@@ -80,6 +92,9 @@ class AirPlayHub final : public Component, public ::airplay::AudioSink, public :
   void set_media_source(AirPlayMediaSource *media_source) { this->media_source_ = media_source; }
 #ifdef USE_AIRPLAY_ARTWORK
   void set_artwork_image(AirPlayImage *image) { this->artwork_image_ = image; }
+#endif
+#ifdef USE_AIRPLAY_COVER
+  void set_cover_sink(AirPlayCoverSink *sink) { this->cover_sink_ = sink; }
 #endif
 #ifdef USE_AIRPLAY_PROGRESS
   /// Called on the main loop when the track position jumps, the track changes or playback starts or stops
@@ -154,7 +169,7 @@ class AirPlayHub final : public Component, public ::airplay::AudioSink, public :
   void on_homekit_pairings(const ::airplay::HomeKitPairings &pairings) override;
   void on_status_flags(const char *flags) override;
   void on_group(const char *group_id, const char *contains_leader, bool in_group) override;
-#ifdef USE_AIRPLAY_ARTWORK
+#if defined(USE_AIRPLAY_ARTWORK) || defined(USE_AIRPLAY_COVER)
   bool on_artwork_begin(::airplay::ArtworkFormat format, size_t size) override;
   void on_artwork_data(const uint8_t *data, size_t length) override;
   size_t artwork_room() override;
@@ -235,6 +250,11 @@ class AirPlayHub final : public Component, public ::airplay::AudioSink, public :
   AirPlayMediaSource *media_source_{nullptr};
 #ifdef USE_AIRPLAY_ARTWORK
   AirPlayImage *artwork_image_{nullptr};
+  bool image_receiving_{false};
+#endif
+#ifdef USE_AIRPLAY_COVER
+  AirPlayCoverSink *cover_sink_{nullptr};
+  bool cover_receiving_{false};
 #endif
 
   ::airplay::MbedtlsCrypto crypto_;

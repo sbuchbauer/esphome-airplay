@@ -148,8 +148,14 @@ void AirPlayHub::setup() {
 #ifdef USE_AIRPLAY_METADATA
   config.metadata = true;
 #endif
+#if defined(USE_AIRPLAY_ARTWORK) || defined(USE_AIRPLAY_COVER)
+  config.artwork = false;
 #ifdef USE_AIRPLAY_ARTWORK
-  config.artwork = this->artwork_image_ != nullptr;
+  config.artwork |= this->artwork_image_ != nullptr;
+#endif
+#ifdef USE_AIRPLAY_COVER
+  config.artwork |= this->cover_sink_ != nullptr;
+#endif
 #endif
 #ifdef USE_AIRPLAY_PROGRESS
   config.progress = true;
@@ -864,21 +870,62 @@ void AirPlayHub::on_remote_target(const ::airplay::RemoteTarget &target) {
     this->send_remote_request(REMOTE_REQUEST_DISCOVER);
 }
 
-#ifdef USE_AIRPLAY_ARTWORK
+#if defined(USE_AIRPLAY_ARTWORK) || defined(USE_AIRPLAY_COVER)
 bool AirPlayHub::on_artwork_begin(::airplay::ArtworkFormat format, size_t size) {
   SlowCallLog slow_call(LOG_STR_LITERAL("Cover start"));
-  return this->artwork_image_->artwork_begin(format == ::airplay::ArtworkFormat::PNG, size);
+  const bool png = format == ::airplay::ArtworkFormat::PNG;
+  bool accepted = false;
+#ifdef USE_AIRPLAY_ARTWORK
+  this->image_receiving_ = this->artwork_image_ != nullptr && this->artwork_image_->artwork_begin(png, size);
+  accepted |= this->image_receiving_;
+#endif
+#ifdef USE_AIRPLAY_COVER
+  this->cover_receiving_ = this->cover_sink_ != nullptr && this->cover_sink_->cover_begin(png, size);
+  accepted |= this->cover_receiving_;
+#endif
+  return accepted;
 }
 void AirPlayHub::on_artwork_data(const uint8_t *data, size_t length) {
   SlowCallLog slow_call(LOG_STR_LITERAL("Cover data"));
-  this->artwork_image_->artwork_data(data, length);
+#ifdef USE_AIRPLAY_COVER
+  if (this->cover_receiving_)
+    this->cover_sink_->cover_data(data, length);
+#endif
+#ifdef USE_AIRPLAY_ARTWORK
+  if (this->image_receiving_)
+    this->artwork_image_->artwork_data(data, length);
+#endif
 }
-size_t AirPlayHub::artwork_room() { return this->artwork_image_->artwork_room(); }
+size_t AirPlayHub::artwork_room() {
+#ifdef USE_AIRPLAY_ARTWORK
+  if (this->image_receiving_)
+    return this->artwork_image_->artwork_room();
+#endif
+  return SIZE_MAX;
+}
 void AirPlayHub::on_artwork_end(bool complete) {
   SlowCallLog slow_call(LOG_STR_LITERAL("Cover end"));
-  this->artwork_image_->artwork_end(complete);
+#ifdef USE_AIRPLAY_COVER
+  if (this->cover_receiving_)
+    this->cover_sink_->cover_end(complete);
+  this->cover_receiving_ = false;
+#endif
+#ifdef USE_AIRPLAY_ARTWORK
+  if (this->image_receiving_)
+    this->artwork_image_->artwork_end(complete);
+  this->image_receiving_ = false;
+#endif
 }
-void AirPlayHub::on_artwork_clear() { this->artwork_image_->artwork_clear(); }
+void AirPlayHub::on_artwork_clear() {
+#ifdef USE_AIRPLAY_COVER
+  if (this->cover_sink_ != nullptr)
+    this->cover_sink_->cover_clear();
+#endif
+#ifdef USE_AIRPLAY_ARTWORK
+  if (this->artwork_image_ != nullptr)
+    this->artwork_image_->artwork_clear();
+#endif
+}
 #endif
 
 // ===== Remote control task. Network calls here may block for a few seconds without holding up playback. =====
